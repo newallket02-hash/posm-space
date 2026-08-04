@@ -3625,5 +3625,143 @@ try{ __loadAvatar(); refreshMyAvatar(); __pullAvatarsServer(); }catch(e){}
 })();
 </script>
 
+<style id="ai-parse-css">
+#aiParseCard{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin:14px 0;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+#aiParseCard.disabled-view{display:none}
+#aiParseCard h3{margin:0 0 8px;font-size:16px;font-weight:700;color:#111}
+#aiParseCard .ai-hint{font-size:12px;color:#888;margin-bottom:8px;line-height:1.5}
+#aiParseCard textarea{width:100%;min-height:120px;border:1px solid #d1d5db;border-radius:8px;padding:10px;font-size:13px;font-family:inherit;box-sizing:border-box;resize:vertical}
+#aiParseCard .ai-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+#aiParseCard .ai-btn{background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
+#aiParseCard .ai-btn:disabled{opacity:.6;cursor:default}
+#aiParseCard .ai-btn.sec{background:#f3f0ff;color:#7c3aed}
+#aiParseCard .ai-msg{font-size:13px;color:#555}
+#aiParseCard .ai-msg.err{color:#dc2626}
+#aiParseCard .ai-msg.ok{color:#16a34a}
+#aiParseCard .ai-preview{margin-top:10px;border:1px solid #eee;border-radius:8px;overflow:auto;max-height:320px}
+#aiParseCard table.ai-tb{border-collapse:collapse;font-size:12px;width:100%}
+#aiParseCard table.ai-tb th,#aiParseCard table.ai-tb td{border:1px solid #e5e7eb;padding:4px 6px;text-align:center;white-space:nowrap}
+#aiParseCard table.ai-tb th{background:#f5f3ff;font-weight:700;position:sticky;top:0}
+</style>
+<script id="ai-parse-js">
+(function(){
+  'use strict';
+  var ENDPOINT='/.netlify/functions/ai-parse';
+  function api(){ return window.CTKMNUM; }
+  function el(id){ return document.getElementById(id); }
+  function esc(s){ var d=document.createElement('div'); d.textContent=(s==null?'':String(s)); return d.innerHTML; }
+  function n(v){ return (v==null||v==='')?'':v; }
+
+  var lastResult=null;
+
+  function ensureCard(){
+    var wrap=el('ctkmNumWrap'); if(!wrap) return false;
+    if(el('aiParseCard')) return true;
+    var card=document.createElement('div'); card.className='cn-card'; card.id='aiParseCard';
+    card.innerHTML=''
+      +'<h3>Nhap bang AI: dan noi dung tho -> tu dien vao form</h3>'
+      +'<div class="ai-hint">Dan bang so lieu (HSSV theo khung gio, hoac Chuong trinh toi 139k/110k) copy tu Excel/Sheet/tin nhan. AI se tu nhan dang va tach ra tung ngay. Ban XEM LAI ket qua roi bam Luu.</div>'
+      +'<textarea id="ai_raw" placeholder="Dan noi dung o day..."></textarea>'
+      +'<div class="ai-bar">'
+      +'<button class="ai-btn" id="ai_run">Phan tich bang AI</button>'
+      +'<button class="ai-btn sec" id="ai_save" style="display:none">Luu tat ca vao du lieu</button>'
+      +'<span class="ai-msg" id="ai_msg"></span>'
+      +'</div>'
+      +'<div class="ai-preview" id="ai_preview"></div>';
+    wrap.insertBefore(card, wrap.firstChild);
+    el('ai_run').onclick=runParse;
+    el('ai_save').onclick=saveAll;
+    return true;
+  }
+
+  function setMsg(t,cls){ var m=el('ai_msg'); if(m){ m.textContent=t||''; m.className='ai-msg '+(cls||''); } }
+
+  function runParse(){
+    var raw=(el('ai_raw').value||'').trim();
+    if(!raw){ setMsg('Chua co noi dung.','err'); return; }
+    var btn=el('ai_run'); btn.disabled=true; setMsg('Dang phan tich...','');
+    el('ai_save').style.display='none'; el('ai_preview').innerHTML='';
+    fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:raw})})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(res){
+        btn.disabled=false;
+        if(!res.ok || res.j.error){ setMsg(res.j.error||'Loi khong xac dinh','err'); return; }
+        lastResult=res.j.result;
+        renderPreview(lastResult);
+        setMsg('AI da tach '+(lastResult.rows?lastResult.rows.length:0)+' ngay ('+(lastResult.type==='promo'?'Chuong trinh toi':'HSSV')+'). Xem lai roi bam Luu.','ok');
+        el('ai_save').style.display='';
+      })
+      .catch(function(e){ btn.disabled=false; setMsg('Loi ket noi: '+(e&&e.message?e.message:e),'err'); });
+  }
+
+  function renderPreview(res){
+    var box=el('ai_preview'); if(!res||!res.rows||!res.rows.length){ box.innerHTML='<div style="padding:10px;color:#888">Khong co du lieu.</div>'; return; }
+    var html;
+    if(res.type==='promo'){
+      html='<table class="ai-tb"><thead><tr><th>Ngay</th><th>Thu</th><th>Khach goi</th><th>% Moi</th><th>% Cu</th><th>Tong khach</th></tr></thead><tbody>';
+      res.rows.forEach(function(r){
+        html+='<tr><td>'+esc(r.date)+'</td><td>'+esc(r.thu)+'</td><td>'+n(r.sl)+'</td><td>'+n(r.moi)+'</td><td>'+n(r.cu)+'</td><td>'+n(r.tk)+'</td></tr>';
+      });
+      html+='</tbody></table>';
+    } else {
+      html='<table class="ai-tb"><thead><tr><th>Ngay</th><th>Thu</th><th>9-11 SL</th><th>%M</th><th>%C</th><th>TK</th><th>12-19 SL</th><th>%M</th><th>%C</th><th>TK</th><th>19-24 SL</th><th>%M</th><th>%C</th><th>TK</th></tr></thead><tbody>';
+      res.rows.forEach(function(r){
+        function slot(o){ o=o||{}; return '<td>'+n(o.sl)+'</td><td>'+n(o.moi)+'</td><td>'+n(o.cu)+'</td><td>'+n(o.tk)+'</td>'; }
+        html+='<tr><td>'+esc(r.date)+'</td><td>'+esc(r.thu)+'</td>'+slot(r.s9)+slot(r.s12)+slot(r.s19)+'</tr>';
+      });
+      html+='</tbody></table>';
+    }
+    box.innerHTML=html;
+  }
+
+  function toISO(dmy){ var m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dmy||''); if(!m) return ''; return m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); }
+  function num(v){ if(v==null||v==='') return null; var x=parseFloat(v); return isNaN(x)?null:x; }
+  function monthOf(dmy){ var m=/^\d{1,2}\/(\d{1,2})\//.exec(dmy||''); return m?('T'+parseInt(m[1],10)):''; }
+
+  function saveAll(){
+    if(!lastResult){ setMsg('Chua co ket qua.','err'); return; }
+    var a=api(); if(!a){ setMsg('Chua san sang (CTKMNUM).','err'); return; }
+    var d=a.ensureSeed();
+    var rows=lastResult.rows||[]; var saved=0; var monthsTouched={};
+    if(lastResult.type==='promo'){
+      var price=lastResult.price||139;
+      rows.forEach(function(r){
+        var mon=monthOf(r.date); if(!mon) return;
+        if(!d.promo[mon]) d.promo[mon]={price:price,rows:[]};
+        if(price) d.promo[mon].price=price;
+        var rec={date:r.date,thu:r.thu||'',sl:num(r.sl),moi:num(r.moi),cu:num(r.cu),tk:num(r.tk)};
+        var arr=d.promo[mon].rows; var i=arr.findIndex(function(x){return x.date===r.date;});
+        if(i>=0) arr[i]=rec; else arr.push(rec);
+        arr.sort(function(x,y){return toISO(x.date)<toISO(y.date)?-1:1;});
+        saved++; monthsTouched[mon]=1;
+      });
+    } else {
+      rows.forEach(function(r){
+        var mon=monthOf(r.date); if(!mon) return;
+        if(!d.hssv[mon]) d.hssv[mon]=[];
+        function slot(o){ o=o||{}; return {sl:num(o.sl),moi:num(o.moi),cu:num(o.cu),tk:num(o.tk)}; }
+        var s9=slot(r.s9),s12=slot(r.s12),s19=slot(r.s19);
+        var totH=(s9.sl||0)+(s12.sl||0)+(s19.sl||0);
+        var totK=(s9.tk||0)+(s12.tk||0)+(s19.tk||0);
+        var rec={date:r.date,thu:r.thu||'',s9:s9,s12:s12,s19:s19,totHSSV:totH||null,totKhach:totK||null};
+        var arr=d.hssv[mon]; var i=arr.findIndex(function(x){return x.date===r.date;});
+        if(i>=0) arr[i]=rec; else arr.push(rec);
+        arr.sort(function(x,y){return toISO(x.date)<toISO(y.date)?-1:1;});
+        saved++; monthsTouched[mon]=1;
+      });
+    }
+    a.saveAll(d);
+    setMsg('Da luu '+saved+' ngay vao '+Object.keys(monthsTouched).join(', ')+'. Bam qua bang tong hop de kiem tra.','ok');
+    try{ if(window.CTKMTABLE&&window.CTKMTABLE.render) window.CTKMTABLE.render(); }catch(e){}
+    try{ if(window.CTKMDASH&&window.CTKMDASH.draw) window.CTKMDASH.draw(); }catch(e){}
+    try{ if(window.renderCNAnalysis) window.renderCNAnalysis(); }catch(e){}
+  }
+
+  var tries=0, iv=setInterval(function(){
+    if(el('ctkmNumWrap')){ ensureCard(); }
+    if(++tries>60) clearInterval(iv);
+  },500);
+})();
+</script>
 </body>
 </html>
