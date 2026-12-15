@@ -9,9 +9,11 @@ KỊCH BẢN gồm đúng 4 phân cảnh theo thứ tự: Hook, Giải thích, D
 Mỗi phân cảnh có: mô tả hình ảnh và biểu cảm của Vịt Xanh, thoại tiếng Hàn, phụ đề tiếng Việt.
 Câu chào kết ở Outro: "꽥!" (Hàn) / "quạc!" (Việt).
 
-TEXT CHO GIỌNG ĐỌC (TTS), tiếng Hàn:
-- tts_split: tách từng câu, mỗi câu một dòng. Tối ưu dấu phẩy, chấm, chấm than để ngắt nhịp tự nhiên theo cảnh.
-- tts_normalized: cùng nội dung nhưng chuẩn hóa phát âm, 100% Hangeul. Chuyển toàn bộ chữ số và ký hiệu sang chữ Hangeul (ví dụ: 3시간 thành 세 시간, 20% thành 이십 퍼센트). Không được còn chữ số, ký hiệu %, hay chữ Latin.
+CÂU THOẠI: mỗi phân cảnh gồm 1 - 3 câu ngắn. Mỗi câu có 3 trường:
+- ko: câu tiếng Hàn dùng làm phụ đề, tối đa 35 ký tự, được dùng chữ số và ký hiệu (3시간, 20%).
+- tts: cùng câu đó nhưng chuẩn hóa phát âm, 100% Hangeul. Chuyển toàn bộ chữ số và ký hiệu sang chữ Hangeul (ví dụ: 3시간 thành 세 시간, 20% thành 이십 퍼센트). Không được còn chữ số, ký hiệu %, hay chữ Latin. Tối ưu dấu phẩy, chấm, chấm than để ngắt nhịp tự nhiên.
+- vi: dịch sát nghĩa sang tiếng Việt, tối đa 70 ký tự.
+Câu đầu tiên của Hook là câu hook. Ngoài ra có "hook_vi": một câu hỏi hoặc tình huống tiếng Việt gây tò mò, tối đa 45 ký tự (ví dụ: Sang Hàn mà không biết nói "trời mưa"?).
 
 TỪ VỰNG: 3 - 5 từ tiếng Hàn đắt giá (kèm nghĩa Việt) để ghim bình luận.
 
@@ -23,10 +25,13 @@ QUY TẮC BẮT BUỘC:
 
 ĐẦU RA: chỉ trả JSON thuần, đúng cấu trúc sau, không markdown, không giải thích:
 {
-  "title_ko": "", "title_vi": "",
-  "scenes": [ {"label":"Hook","visual":"","ko":"","vi":""}, {"label":"Giải thích",...}, {"label":"Dẫn chứng/So sánh",...}, {"label":"Outro",...} ],
-  "tts_split": "câu 1\\ncâu 2\\n...",
-  "tts_normalized": "câu 1\\ncâu 2\\n...",
+  "title_ko": "", "title_vi": "", "hook_vi": "",
+  "scenes": [
+    {"label":"Hook","visual":"","sentences":[{"ko":"","tts":"","vi":""}]},
+    {"label":"Giải thích","visual":"","sentences":[...]},
+    {"label":"Dẫn chứng/So sánh","visual":"","sentences":[...]},
+    {"label":"Outro","visual":"","sentences":[...]}
+  ],
   "vocab": [ {"ko":"","vi":""} ],
   "tiktok": { "caption_ko":"", "cta_ko":"", "caption_vi":"", "hashtags":["#파랑이","#VịtXanh","#vitxanh"] }
 }`;

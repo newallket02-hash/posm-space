@@ -21,19 +21,33 @@ async function gemini(model, body) {
 }
 
 // ---------- Kiểm tra các quy tắc (Gotchas) của skill ----------
+export const sentencesOf = s => (s.scenes || []).flatMap(sc => sc.sentences || []);
+
 export function validateScript(s) {
   const errs = [];
-  const all = JSON.stringify(s);
-  if (/[—–]/.test(all)) errs.push('Có dấu gạch ngang dài (— hoặc –), chỉ được dùng "-" hoặc dấu chấm/phẩy.');
+  if (/[—–]/.test(JSON.stringify(s))) errs.push('Có dấu gạch ngang dài (— hoặc –), chỉ được dùng "-" hoặc dấu chấm/phẩy.');
   if (!Array.isArray(s.scenes) || s.scenes.length !== 4) errs.push('Phải có đúng 4 phân cảnh.');
-  if (!s.tts_split || !s.tts_normalized) errs.push('Thiếu tts_split hoặc tts_normalized.');
-  else if (/[0-9%]|[A-Za-z]/.test(s.tts_normalized)) errs.push('tts_normalized còn chữ số, ký hiệu % hoặc chữ Latin, phải 100% Hangeul.');
+  const sents = sentencesOf(s);
+  if (!sents.length) errs.push('Thiếu câu thoại (sentences).');
+  sents.forEach((x, i) => {
+    if (!x.ko || !x.tts || !x.vi) errs.push(`Câu ${i + 1} thiếu ko/tts/vi.`);
+    else {
+      if (/[0-9%]|[A-Za-z]/.test(x.tts)) errs.push(`Câu ${i + 1}: tts còn chữ số, % hoặc chữ Latin, phải 100% Hangeul.`);
+      if (x.ko.length > 35) errs.push(`Câu ${i + 1}: ko dài ${x.ko.length} ký tự, tối đa 35.`);
+      if (x.vi.length > 70) errs.push(`Câu ${i + 1}: vi dài ${x.vi.length} ký tự, tối đa 70.`);
+    }
+  });
+  if (!s.hook_vi || s.hook_vi.length > 45) errs.push('Thiếu hook_vi hoặc dài quá 45 ký tự.');
   const v = (s.vocab || []).length;
   if (v < 3 || v > 5) errs.push('Từ vựng phải 3 - 5 từ.');
   const tags = (s.tiktok && s.tiktok.hashtags) || [];
   for (const t of ['#파랑이', '#VịtXanh', '#vitxanh']) if (!tags.includes(t)) errs.push('Thiếu hashtag ' + t);
   return errs;
 }
+
+// 2 khối text TTS như skill gốc (để lưu Sheet / copy tay)
+export const ttsSplit = s => sentencesOf(s).map(x => x.ko).join('\n');
+export const ttsNormalized = s => sentencesOf(s).map(x => x.tts).join('\n');
 
 // ---------- Bước 1: kịch bản ----------
 export async function generateScript(topicOrText) {
@@ -65,6 +79,11 @@ export function pcmToWav(pcm, rate = SAMPLE_RATE) {
 }
 
 export async function synthesize(text) {
+  if (process.env.VX_FAKE_TTS) { // chạy thử không cần API key: tiếng bíp dài theo số ký tự
+    const secs = Math.max(0.6, text.replace(/\s/g, '').length * 0.17), n = Math.round(secs * SAMPLE_RATE), pcm = Buffer.alloc(n * 2);
+    for (let i = 0; i < n; i++) pcm.writeInt16LE(Math.round(Math.sin(i / SAMPLE_RATE * 2 * Math.PI * 220) * 5000 * (Math.sin(i / SAMPLE_RATE * 9) > 0 ? 1 : 0.2)), i * 2);
+    return { pcm, seconds: secs };
+  }
   const j = await gemini(TTS_MODEL, {
     contents: [{ parts: [{ text }] }],
     generationConfig: {
@@ -75,9 +94,44 @@ export async function synthesize(text) {
   const b64 = j.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
   if (!b64) throw new Error('Gemini TTS không trả về audio: ' + JSON.stringify(j).slice(0, 300));
   const pcm = Buffer.from(b64, 'base64');
-  return { wav: pcmToWav(pcm), seconds: pcm.length / (SAMPLE_RATE * 2) };
+  return { pcm, seconds: pcm.length / (SAMPLE_RATE * 2) };
 }
 
 export function statusText(s) {
   return `${s.tiktok.caption_ko}\n${s.tiktok.cta_ko}\n\n${s.tiktok.caption_vi}\n\n${s.tiktok.hashtags.join(' ')}`;
+}
+
+// ---------- Bước 3: dựng video bằng renderer của skill Vịt Xanh ----------
+// TTS từng câu một nên biết chính xác giờ bắt đầu/kết thúc, không cần căn nhịp bằng tay.
+import { writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+const LEAD = 0.3, GAP = 0.2, TAIL = 1.3, RECAP = 3.5;
+
+export async function buildVideo(script, dirUrl, log = console.log) {
+  const dir = dirUrl.pathname, silence = s => Buffer.alloc(Math.round(s * SAMPLE_RATE) * 2);
+  const lines = []; const chunks = []; let total = 0, idx = 0;
+  const sents = sentencesOf(script);
+  for (let i = 0; i < sents.length; i++) {
+    const x = sents[i]; log(`   TTS ${i + 1}/${sents.length}`);
+    const { pcm, seconds } = await synthesize(x.tts);
+    const first = i === 0, last = i === sents.length - 1;
+    const dur = (first ? LEAD : 0) + seconds + GAP + (last ? TAIL - GAP : 0);
+    const line = { dur: +dur.toFixed(3), speaker: 'duck', ko: x.ko, vi: x.vi, duck: { eyes: first ? 'surprised' : 'open' } };
+    if (first) line.hook = { vi: script.hook_vi, ko: x.ko };
+    lines.push(line);
+    chunks.push(Buffer.concat([silence(first ? LEAD : 0), pcm, silence(dur - (first ? LEAD : 0) - seconds)]));
+    total += dur; idx++;
+  }
+  const recap = script.vocab.slice(0, 3).map(v => `${v.ko}=${v.vi}`).join('|');
+  lines.push({ dur: RECAP, speaker: 'duck', duck: { x: 260, scale: 0.8, eyes: 'happy' }, fx: ['recap:' + recap] });
+  const voice = new URL('voice.wav', dirUrl);
+  await writeFile(voice, pcmToWav(Buffer.concat(chunks)));
+  const spec = { cast: ['duck'], bg: 'plain', bgm: 'cute', title_ko: script.title_ko, title_vi: script.title_vi, voice: voice.pathname, lines };
+  await writeFile(new URL('render.json', dirUrl), JSON.stringify(spec, null, 2));
+  const out = dir + 'video.mp4', py = new URL('./render/vitxanh_duo.py', import.meta.url).pathname;
+  await new Promise((res, rej) => {
+    const p = spawn('python3', [py, dir + 'render.json', out], { stdio: 'inherit' });
+    p.on('exit', c => c === 0 ? res() : rej(new Error('Renderer lỗi, mã ' + c)));
+  });
+  return out;
 }
